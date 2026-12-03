@@ -1,9 +1,18 @@
-import { Platform } from 'react-native';
+import { AppRegistry, Platform } from 'react-native';
 
 import NativeSolanaMobileWalletAdapter from '../../codegenSpec/NativeSolanaMobileWalletAdapter.js';
-import createMobileWalletProxy from '../../createMobileWalletProxy.js';
+import { createMobileWalletProxy } from '../../createMobileWalletProxy.js';
 import { SolanaMobileWalletAdapterError, SolanaMobileWalletAdapterProtocolError } from '../../errors.js';
 import { MobileWallet, SessionProperties, WalletAssociationConfig } from '../../types.js';
+
+AppRegistry.registerHeadlessTask('SolanaMobileWalletAdapterSessionBackgroundTask', () => {
+    return async () => {
+        // This is a no-op task that is used to keep the app alive while the session is active.
+        // The actual session management is handled in the native module.
+        // This is necessary for the React Native Android implementation to work correctly.
+        // The task is started before startActivityResult and stopped when the activity result callback is triggered
+    };
+});
 
 type ReactNativeError = Error & { code?: string; userInfo?: Record<string, unknown> };
 
@@ -40,7 +49,11 @@ function getErrorMessage(e: ReactNativeError): string {
     }
 }
 
-function handleError(e: any): never {
+function handleError(e: unknown): never {
+    // Already mapped by the request handler; mapping again would lose the protocol error type.
+    if (e instanceof SolanaMobileWalletAdapterError || e instanceof SolanaMobileWalletAdapterProtocolError) {
+        throw e;
+    }
     if (e instanceof Error) {
         const reactNativeError: ReactNativeError = e;
         switch (reactNativeError.code) {
@@ -55,6 +68,8 @@ function handleError(e: any): never {
                 );
             }
             default:
+                // The native module forwards string error codes that are validated on the native side.
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 throw new SolanaMobileWalletAdapterError<any>(
                     reactNativeError.code,
                     getErrorMessage(reactNativeError),
@@ -75,7 +90,7 @@ export async function transact<TReturn>(
         didSuccessfullyConnect = true;
         const wallet = createMobileWalletProxy(sessionProperties.protocol_version, async (method, params) => {
             try {
-                return SolanaMobileWalletAdapter.invoke(method, params);
+                return await SolanaMobileWalletAdapter.invoke(method, params);
             } catch (e) {
                 return handleError(e);
             }

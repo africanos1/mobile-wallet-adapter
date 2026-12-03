@@ -1,60 +1,72 @@
 {
     "name": "@solana-mobile/wallet-adapter-mobile",
     "description": "An adapter for mobile wallet apps that conform to the Solana Mobile Wallet Adapter protocol",
-    "version": "2.1.4",
+    "version": "3.0.1",
     "author": "Steven Luscher <steven.luscher@solanamobile.com>",
-    "repository": "https://github.com/solana-mobile/mobile-wallet-adapter",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/solana-mobile/mobile-wallet-adapter.git"
+    },
     "license": "Apache-2.0",
-    "type": "module",
-    "sideEffects": false,
-    "main": "lib/cjs/index.js",
-    "module": "lib/esm/index.js",
-    "react-native": "lib/cjs/index.native.js",
-    "types": "lib/types/index.d.ts",
+    "exports": {
+        "types": "./lib/types/index.d.ts",
+        "react-native": "./lib/esm/index.native.js",
+        "browser": "./lib/esm/index.browser.js",
+        "default": "./lib/esm/index.js"
+    },
     "browser": {
-        "./lib/cjs/index.js": "./lib/cjs/index.browser.js",
         "./lib/esm/index.js": "./lib/esm/index.browser.js"
     },
-    "exports": {
-        "./package.json": "./package.json",
-        ".": {
-            "import": "./lib/esm/index.js",
-            "require": "./lib/cjs/index.js",
-            "types": "./lib/types/index.d.ts"
-        }
+    "main": "lib/esm/index.js",
+    "module": "lib/esm/index.js",
+    "react-native": "lib/esm/index.native.js",
+    "types": "lib/types/index.d.ts",
+    "type": "module",
+    "engines": {
+        "node": "^20.19.0 || >=22.12.0"
     },
     "files": [
         "lib",
         "LICENSE"
     ],
+    "sideEffects": false,
     "publishConfig": {
         "access": "public"
     },
     "scripts": {
         "clean": "shx rm -rf lib/*",
-        "build": "yarn clean && rollup --config ../../rollup.config.ts --configPlugin rollup-plugin-ts",
-        "build:watch": "yarn clean && rollup --config ../../rollup.config.ts --configPlugin rollup-plugin-ts --watch",
-        "postbuild": "cross-env echo {\\\"type\\\":\\\"commonjs\\\"} | npx json > lib/cjs/package.json && echo {\\\"type\\\":\\\"module\\\"} | npx json > lib/esm/package.json",
+        "build": "pnpm clean && tsdown --config ../../tsdown.config.ts",
+        "build:watch": "pnpm clean && tsdown --config ../../tsdown.config.ts --watch",
+        "check-types": "tsc -p tsconfig.json --noEmit",
         "prepublishOnly": "agadoo"
     },
     "peerDependencies": {
-        "@solana/web3.js": "^1.58.0"
+        "@react-native-async-storage/async-storage": "^1.17.7 || ^2.0.0",
+        "@solana/web3.js": "^1.99.0",
+        "react-native": ">0.74"
+    },
+    "peerDependenciesMeta": {
+        "@react-native-async-storage/async-storage": {
+            "optional": true
+        },
+        "react-native": {
+            "optional": true
+        }
     },
     "dependencies": {
-        "@solana-mobile/mobile-wallet-adapter-protocol-web3js": "^2.1.4",
-        "@solana/wallet-adapter-base": "^0.9.23",
-        "@solana/wallet-standard-features": "^1.2.0",
-        "js-base64": "^3.7.5",
-        "qrcode": "^1.5.4"
-    },
-    "optionalDependencies": {
-        "@react-native-async-storage/async-storage": "^1.17.7"
+        "@solana-mobile/mobile-wallet-adapter-protocol": "workspace:^",
+        "@solana-mobile/mobile-wallet-adapter-protocol-web3js": "workspace:^",
+        "@solana-mobile/wallet-standard-mobile": "workspace:^",
+        "@solana/wallet-adapter-base": "^0.9.28",
+        "@solana/wallet-standard-features": "^1.5.0",
+        "@wallet-standard/core": "^1.1.2",
+        "tslib": "^2.9.1"
     },
     "devDependencies": {
-        "@solana/web3.js": "^1.91.7",
-        "@types/qrcode": "^1.5.5",
+        "@solana/web3.js": "^1.99.0",
+        "@types/react-native": "^0.73.0",
         "agadoo": "^3.0.0",
-        "cross-env": "^7.0.3",
-        "shx": "^0.3.4"
+        "cross-env": "^10.1.0",
+        "shx": "^0.4.0"
     }
 }

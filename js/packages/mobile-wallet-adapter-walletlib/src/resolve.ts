@@ -47,6 +47,7 @@ export type SignInPayload = Readonly<{
 }>;
 
 export type Base64EncodedAddress = string;
+export type Base64EncodedSignature = string;
 type Base64EncodedSignedMessage = string;
 
 /**
@@ -179,7 +180,7 @@ export type AuthorizedAccount = Readonly<{
 export type SignInResult = Readonly<{
     address: Base64EncodedAddress;
     signed_message: Base64EncodedSignedMessage;
-    signature: Base64EncodedAddress;
+    signature: Base64EncodedSignature;
     signature_type?: string;
 }>;
 export type AuthorizeDappCompleteResponse = Readonly<{
@@ -197,16 +198,13 @@ export type ReauthorizeDappCompleteResponse = Readonly<{
 export type ReauthorizeDappResponse = ReauthorizeDappCompleteResponse | AuthorizationNotValidResponse;
 
 /* Deauthorize Dapp */
-export type DeauthorizeDappCompleteResponse = Readonly<{}>;
+export type DeauthorizeDappCompleteResponse = Readonly<Record<string, never>>;
 export type DeauthorizeDappResponse = DeauthorizeDappCompleteResponse | AuthorizationNotValidResponse;
 
 /* Sign Transactions/Messages */
 export type SignPayloadsCompleteResponse = Readonly<{ signedPayloads: Uint8Array[] }>;
 export type SignPayloadsFailResponse =
-    | UserDeclinedResponse
-    | TooManyPayloadsResponse
-    | AuthorizationNotValidResponse
-    | InvalidSignaturesResponse;
+    UserDeclinedResponse | TooManyPayloadsResponse | AuthorizationNotValidResponse | InvalidSignaturesResponse;
 
 export type SignTransactionsResponse = SignPayloadsCompleteResponse | SignPayloadsFailResponse;
 export type SignMessagesResponse = SignPayloadsCompleteResponse | SignPayloadsFailResponse;

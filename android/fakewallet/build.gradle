@@ -1,26 +1,35 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 /*
  * Copyright (c) 2022 Solana Mobile Inc.
  */
 
 plugins {
     alias libs.plugins.android.application
-    alias libs.plugins.kotlin.android
     id 'androidx.navigation.safeargs.kotlin'
-    id 'kotlin-kapt'
+    alias libs.plugins.kotlin.ksp
 }
 
 android {
     namespace = "com.solana.mobilewalletadapter.fakewallet"
 
-    compileSdk 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId "com.solana.mobilewalletadapter.fakewallet"
-        minSdk 23
-        targetSdk 35
+        minSdk 24
+        targetSdk 37
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        Properties properties = new Properties()
+        def localPropertiesFile = project.file('local.properties')
+        if (localPropertiesFile.exists()) {
+            properties.load(localPropertiesFile.newDataInputStream())
+        }
+        def privateKey = properties.getProperty('privateKey')
+        buildConfigField "String", "PRIVATE_KEY", privateKey ? "\"$privateKey\"" : "null"
     }
 
     testOptions {
@@ -76,17 +85,26 @@ android {
         targetCompatibility JavaVersion.VERSION_11
     }
 
-    kotlinOptions {
-        jvmTarget = '11'
+    kotlin {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_11
+        }
     }
 
     buildFeatures {
         viewBinding true
         buildConfig true
+        resValues true
+    }
+    
+    packagingOptions {
+        exclude 'META-INF/versions/9/OSGI-INF/MANIFEST.MF'
     }
 }
 
 dependencies {
+    testImplementation libs.junit
+
     androidTestImplementation libs.androidx.test.runner
     androidTestUtil libs.androidx.test.orchestrator
 
@@ -122,5 +140,5 @@ dependencies {
     implementation libs.multimult
     implementation libs.zxing.android.embedded
     implementation project(path: ':walletlib')
-    kapt libs.androidx.room.compiler
+    ksp libs.androidx.room.compiler
 }

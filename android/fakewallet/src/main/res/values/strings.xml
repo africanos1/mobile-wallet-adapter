@@ -6,8 +6,24 @@
     <string name="app_name">Fake Wallet app</string>
 
     <!-- Main activity strings -->
-    <string name="label_hello_world">I\'m a wallet!</string>
+    <string name="label_active_account">Active account:</string>
+    <string name="label_active_account_path">Active account (%1$s):</string>
     <string name="label_start_remote_connection">Start Remote Connection</string>
+    <string name="str_active_account_ephemeral">Ephemeral — a new keypair per connection</string>
+    <string name="str_active_account_local_props">Active account (local.properties key):</string>
+    <string name="str_address_copied">Address copied to clipboard</string>
+
+    <!-- Seed phrase section strings -->
+    <string name="label_account_next">+</string>
+    <string name="label_account_prev">−</string>
+    <string name="label_clear_seed">Clear seed</string>
+    <string name="label_generate_seed">Generate</string>
+    <string name="label_import_seed">Import</string>
+    <string name="label_seed_section">Seed phrase</string>
+    <string name="str_clear_seed_confirm">Clear the seed phrase? The wallet will go back to using random keypairs.</string>
+    <string name="str_import_seed_hint">Enter a 12 or 24 word seed phrase</string>
+    <string name="str_seed_phrase_copied">Seed phrase copied to clipboard</string>
+    <string name="str_seed_phrase_hidden">Tap to reveal &amp; copy seed phrase</string>
 
     <!-- Associate fragment strings -->
     <string name="label_session_active">Session active, awaiting requests from dApp…</string>
@@ -57,15 +73,24 @@
     <string name="str_verification_not_verifiable">Client not verifiable</string>
 
     <!-- No connection due to low power warning strings-->
-    <string name="low_power_mode_warning_title">Low Power Mode</string>
+    <string name="label_low_power_mode_warning">Low Power Mode</string>
     <string name="str_low_power_mode_warning_dsc">
         Your device is currently in power saving mode. Incoming wallet connections will not
         work properly when the device battery save mode is active. Please turn off battery
         saver or plug in your phone and try again.
     </string>
 
+    <!-- Failed session establishment warning strings-->
+    <string name="label_failed_session_establishment">Connection Failed</string>
+    <string name="str_failed_session_establishment">
+        Could not establish a session with the dapp, the connection failed.
+        Check your network connection and try again.
+    </string>
+
     <!-- Scan QR Code fragment strings -->
     <string name="str_scan_mwa_qr_code">Scan MWA Connection QR Code</string>
     <string name="str_invalid_barcode">Invalid QR Code</string>
-    <string name="label_try_again">Scan MWA Connection QR Code</string>
+    <string name="str_camera_permission_required">Camera permission is required!</string>
+    <string name="label_try_again">Try Again</string>
+    <string name="label_open_settings">Open Settings</string>
 </resources>

@@ -7,6 +7,7 @@ package com.solana.mobilewalletadapter.fakewallet
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.util.Base64 as AndroidBase64
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,7 @@ import com.solana.mobilewalletadapter.walletlib.protocol.MobileWalletAdapterConf
 import com.solana.mobilewalletadapter.walletlib.scenario.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import org.bouncycastle.crypto.AsymmetricCipherKeyPair
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import java.nio.charset.StandardCharsets
 
@@ -34,10 +36,14 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
 
     private var clientTrustUseCase: ClientTrustUseCase? = null
     private var scenario: Scenario? = null
+    private var sessionId: String? = null
 
     fun isConnectionRemote(): Boolean = scenario is RemoteWebSocketServerScenario
     fun endSession() {
-        scenario?.close()
+        scenario?.let {
+            Log.d(TAG, "Ending active session: $sessionId")
+            it.close()
+        }
     }
 
     fun processLaunch(intent: Intent?, callingPackage: String?): Boolean {
@@ -69,11 +75,14 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
             LocalWebSocketServerScenario(
                 getApplication<FakeWalletApplication>().applicationContext,
                 MobileWalletAdapterConfig(
-                    true,
                     10,
                     10,
-                    arrayOf(MobileWalletAdapterConfig.LEGACY_TRANSACTION_VERSION, 0),
-                    LOW_POWER_NO_CONNECTION_TIMEOUT_MS
+                    arrayOf<Any>(MobileWalletAdapterConfig.LEGACY_TRANSACTION_VERSION, 0, 1),
+                    LOW_POWER_NO_CONNECTION_TIMEOUT_MS,
+                    arrayOf(
+                        ProtocolContract.FEATURE_ID_SIGN_TRANSACTIONS,
+                        ProtocolContract.FEATURE_ID_SIGN_IN_WITH_SOLANA
+                    )
                 ),
                 AuthIssuerConfig("fakewallet"),
                 MobileWalletAdapterScenarioCallbacks(),
@@ -87,7 +96,7 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
                 MobileWalletAdapterConfig(
                     10,
                     10,
-                    arrayOf(MobileWalletAdapterConfig.LEGACY_TRANSACTION_VERSION, 0),
+                    arrayOf<Any>(MobileWalletAdapterConfig.LEGACY_TRANSACTION_VERSION, 0, 1),
                     LOW_POWER_NO_CONNECTION_TIMEOUT_MS,
                     arrayOf(
                         ProtocolContract.FEATURE_ID_SIGN_TRANSACTIONS,
@@ -97,7 +106,16 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
                 AuthIssuerConfig("fakewallet"),
                 MobileWalletAdapterScenarioCallbacks()
             )
-        }.also { it.start() }
+        }.also {
+            sessionId = null
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    sessionId = it.startAsync().get()
+                }.getOrElse {
+                    _mobileWalletAdapterServiceEvents.emit(MobileWalletAdapterServiceRequest.SessionEstablishmentFailed)
+                }
+            }
+        }
 
         return true
     }
@@ -119,19 +137,25 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch {
             if (authorized) {
                 val accounts = (0 until numAccounts).map {
-                    val publicKeyBytes = request.request.addresses?.get(it)?.let { address ->
+                    request.request.addresses?.getOrNull(it)?.let { address ->
                         val keypair = getApplication<FakeWalletApplication>().keyRepository
                             .getKeypair(Base64.decode(address)) ?: return@let null
                         val publicKey = keypair.public as Ed25519PublicKeyParameters
                         Log.d(TAG, "Reusing known keypair (pub=${publicKey.encoded.contentToString()}) for authorize request")
-                        publicKey.encoded
-                    } ?: run {
-                        val keypair = getApplication<FakeWalletApplication>().keyRepository.generateKeypair()
+                        buildAccount(publicKey.encoded, "fakewallet account $it")
+                    } ?: if (it == 0) {
+                        // getKeypair() derives from the stored seed's account index when a
+                        // seed is active; label with that derivation index, not the payload index
+                        val keypair = getKeypair()
                         val publicKey = keypair.public as Ed25519PublicKeyParameters
-                        Log.d(TAG, "Generated a new keypair (pub=${publicKey.encoded.contentToString()}) for authorize request")
-                        publicKey.encoded
+                        val derivationIndex = getApplication<FakeWalletApplication>()
+                            .keyRepository.getSeed()?.accountIndex
+                        buildAccount(publicKey.encoded, "fakewallet account ${derivationIndex ?: it}")
+                    } else {
+                        val keypair = generateKeypair()
+                        val publicKey = keypair.public as Ed25519PublicKeyParameters
+                        buildAccount(publicKey.encoded, "fakewallet account $it")
                     }
-                    buildAccount(publicKeyBytes, "fakewallet account $it")
                 }
                 request.request.completeWithAuthorize(accounts.toTypedArray(), null,
                     request.sourceVerificationState.authorizationScope.encodeToByteArray(), null)
@@ -171,9 +195,8 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
 
         viewModelScope.launch {
             if (authorizeSignIn) {
-                val keypair = getApplication<FakeWalletApplication>().keyRepository.generateKeypair()
+                val keypair = getKeypair()
                 val publicKey = keypair.public as Ed25519PublicKeyParameters
-                Log.d(TAG, "Generated a new keypair (pub=${publicKey.encoded.contentToString()}) for authorize request")
 
                 val siwsMessage = request.signInPayload.prepareMessage(publicKey.encoded)
                 val signResult = try {
@@ -398,9 +421,14 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
                 )
                 Log.d(TAG, "All transactions submitted via RPC")
                 request.request.completeWithSignatures(request.signatures)
-            } catch (e: SendTransactionsUseCase.InvalidTransactionsException) {
+            } catch (e: SendTransactionsUseCase.SubmitTransactionsException) {
+                // the payloads were valid and signed; only RPC submission failed, so report
+                // not-submitted (with signatures for any transactions that did land)
                 Log.e(TAG, "Failed submitting transactions via RPC", e)
-                request.request.completeWithInvalidSignatures(e.valid)
+                val notSubmittedSignatures = Array(request.signatures.size) { i ->
+                    if (e.submitted[i]) request.signatures[i] else null
+                }
+                request.request.completeWithNotSubmitted(notSubmittedSignatures)
             }
         }
     }
@@ -473,9 +501,36 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
             ProtocolContract.CHAIN_SOLANA_TESTNET,
             ProtocolContract.CLUSTER_TESTNET ->
                 Uri.parse("https://api.testnet.solana.com")
+            // reaches a test validator on the host via `adb reverse tcp:8899 tcp:8899`
+            CHAIN_SOLANA_LOCALNET, CLUSTER_LOCALNET ->
+                Uri.parse("http://localhost:8899")
             else -> throw IllegalArgumentException("Unsupported chain/cluster: $chainOrCluster")
         }
     }
+
+    private suspend fun generateKeypair(): AsymmetricCipherKeyPair =
+        getApplication<FakeWalletApplication>().keyRepository.generateKeypair().also {
+            val publicKey = it.public as Ed25519PublicKeyParameters
+            Log.d(TAG, "Generated a new keypair (pub=${publicKey.encoded.contentToString()}) for authorize request")
+        }
+
+    private suspend fun getKeypair(): AsymmetricCipherKeyPair =
+        getApplication<FakeWalletApplication>().keyRepository.getSeed()?.let { seed ->
+            val privateKeyRaw = withContext(Dispatchers.Default) {
+                Ed25519Slip10UseCase.derivePrivateKey(
+                    Bip39UseCase.toSeed(seed.mnemonic), seed.accountIndex)
+            }
+            getApplication<FakeWalletApplication>().keyRepository.getOrInsertKeypair(privateKeyRaw).also {
+                val publicKey = it.public as Ed25519PublicKeyParameters
+                Log.d(TAG, "Using seed-derived keypair (pub=${publicKey.encoded.contentToString()}, " +
+                        "path=${Ed25519Slip10UseCase.derivationPath(seed.accountIndex)}) for authorize request")
+            }
+        } ?: BuildConfig.PRIVATE_KEY?.let(::decodePrivateKey)?.let { privateKeyRaw ->
+            getApplication<FakeWalletApplication>().keyRepository.getOrInsertKeypair(privateKeyRaw).also {
+                val publicKey = it.public as Ed25519PublicKeyParameters
+                Log.d(TAG, "Using local keypair (pub=${publicKey.encoded.contentToString()}) for authorize request")
+            }
+        } ?: generateKeypair()
 
     private inner class MobileWalletAdapterScenarioCallbacks : LocalScenario.Callbacks {
         override fun onScenarioReady() = Unit
@@ -490,9 +545,14 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
         override fun onScenarioError() = Unit
         override fun onScenarioTeardownComplete() {
             viewModelScope.launch {
-                // No need to cancel any outstanding request; the scenario is torn down, and so
-                // cancelling a request that originated from it isn't actionable
-                _mobileWalletAdapterServiceEvents.emit(MobileWalletAdapterServiceRequest.SessionTerminated)
+                if (sessionId != null) {
+                    // No need to cancel any outstanding request; the scenario is torn down, and so
+                    // cancelling a request that originated from it isn't actionable
+                    _mobileWalletAdapterServiceEvents.emit(MobileWalletAdapterServiceRequest.SessionTerminated)
+                } else {
+                    // Scenario has been torn down but we never established a session, cancel any previous request
+                    cancelAndReplaceRequest(MobileWalletAdapterServiceRequest.SessionEstablishmentFailed)
+                }
             }
         }
 
@@ -614,6 +674,7 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
         object None : MobileWalletAdapterServiceRequest
         object SessionTerminated : MobileWalletAdapterServiceRequest
         object LowPowerNoConnection : MobileWalletAdapterServiceRequest
+        object SessionEstablishmentFailed : MobileWalletAdapterServiceRequest
 
         sealed class MobileWalletAdapterRemoteRequest(open val request: ScenarioRequest) : MobileWalletAdapterServiceRequest
         sealed class AuthorizationRequest(
@@ -648,7 +709,21 @@ class MobileWalletAdapterViewModel(application: Application) : AndroidViewModel(
     }
 
     companion object {
+        internal fun decodePrivateKey(privateKey: String): ByteArray =
+            try {
+                Base58.decode(privateKey)
+            } catch (_: Throwable) {
+                try {
+                    val standardBase64NoPadding = privateKey.replace("-", "+").replace("_", "/").trimEnd('=')
+                    AndroidBase64.decode(standardBase64NoPadding, AndroidBase64.NO_PADDING or AndroidBase64.NO_WRAP)
+                } catch (_: IllegalArgumentException) {
+                    throw IllegalArgumentException("could not decode provided private key from local props")
+                }
+            }
+
         private val TAG = MobileWalletAdapterViewModel::class.simpleName
+        private const val CHAIN_SOLANA_LOCALNET = "solana:localnet"
+        private const val CLUSTER_LOCALNET = "localnet"
         private const val SOURCE_VERIFICATION_TIMEOUT_MS = 3000L
         private const val LOW_POWER_NO_CONNECTION_TIMEOUT_MS = 3000L
     }

@@ -60,15 +60,17 @@ class AssociateFragment : Fragment() {
                             Unit
                         is MobileWalletAdapterServiceRequest.LowPowerNoConnection ->
                             Unit
+                        is MobileWalletAdapterServiceRequest.SessionEstablishmentFailed ->
+                            Unit
                     }
                 }
             }
         }
 
-        viewBinding.buttonEndSession.visibility =
+        viewBinding.btnEndSession.visibility =
             if (activityViewModel.isConnectionRemote()) View.VISIBLE else View.GONE
 
-        viewBinding.buttonEndSession.setOnClickListener {
+        viewBinding.btnEndSession.setOnClickListener {
             activityViewModel.endSession()
         }
     }

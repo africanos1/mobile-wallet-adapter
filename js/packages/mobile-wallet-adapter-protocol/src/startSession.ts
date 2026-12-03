@@ -1,14 +1,13 @@
 import { AssociationPort, getRandomAssociationPort } from './associationPort.js';
 import { SolanaMobileWalletAdapterError, SolanaMobileWalletAdapterErrorCode } from './errors.js';
-import getAssociateAndroidIntentURL, { getRemoteAssociateAndroidIntentURL } from './getAssociateAndroidIntentURL.js';
-import { assertReflectorId, getRandomReflectorId, ReflectorId } from './reflectorId.js';
+import getAssociateAndroidIntentURL, { getNostrAssociateAndroidIntentURL } from './getAssociateAndroidIntentURL.js';
 
 // Typescript `enums` thwart tree-shaking. See https://bargsten.org/jsts/enums/
 const Browser = {
     Firefox: 0,
     Other: 1,
 } as const;
-type BrowserEnum = typeof Browser[keyof typeof Browser];
+type BrowserEnum = (typeof Browser)[keyof typeof Browser];
 
 function assertUnreachable(x: never): never {
     return x;
@@ -35,18 +34,18 @@ function getDetectionPromise() {
         const timeoutId = setTimeout(() => {
             cleanup();
             reject();
-        }, 2000);
+        }, 3000);
     });
 }
 
 let _frame: HTMLIFrameElement | null = null;
 function launchUrlThroughHiddenFrame(url: URL) {
-    if (_frame == null) {
+    if (_frame == null || !_frame.isConnected) {
         _frame = document.createElement('iframe');
         _frame.style.display = 'none';
         document.body.appendChild(_frame);
     }
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+
     _frame.contentWindow!.location.href = url.toString();
 }
 
@@ -75,7 +74,7 @@ async function launchAssociation(associationUrl: URL) {
                 default:
                     assertUnreachable(browser);
             }
-        } catch (e) {
+        } catch {
             throw new SolanaMobileWalletAdapterError(
                 SolanaMobileWalletAdapterErrorCode.ERROR_WALLET_NOT_FOUND,
                 'Found no installed wallet that supports the mobile wallet protocol.',
@@ -98,33 +97,22 @@ export async function startSession(
     return randomAssociationPort;
 }
 
-export async function startRemoteSession(
+export async function startNostrSession(
     associationPublicKey: CryptoKey,
-    hostAuthority: string,
+    connectionType: 'local' | 'remote',
+    relayDomain: string,
+    dappNostrPubkey: string,
     associationURLBase?: string,
-): Promise<ReflectorId> {
-    const randomReflectorId = getRandomReflectorId();
-    const associationUrl = await getRemoteAssociateAndroidIntentURL(
+): Promise<URL> {
+    const associationUrl = await getNostrAssociateAndroidIntentURL(
         associationPublicKey,
-        hostAuthority,
-        randomReflectorId,
+        connectionType,
+        relayDomain,
+        dappNostrPubkey,
         associationURLBase,
     );
-    await launchAssociation(associationUrl);
-    return randomReflectorId;
-}
-
-export async function getRemoteSessionUrl(
-    associationPublicKey: CryptoKey,
-    hostAuthority: string,
-    associationURLBase?: string,
-): Promise<{associationUrl: URL, reflectorId: ReflectorId }> {
-    const randomReflectorId = getRandomReflectorId();
-    const associationUrl = await getRemoteAssociateAndroidIntentURL(
-        associationPublicKey,
-        hostAuthority,
-        randomReflectorId,
-        associationURLBase,
-    );
-    return { associationUrl, reflectorId: randomReflectorId };
+    if (connectionType == 'local') {
+        await launchAssociation(associationUrl);
+    }
+    return associationUrl;
 }

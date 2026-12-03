@@ -1,8 +1,8 @@
-import arrayBufferToBase64String from './arrayBufferToBase64String.js';
+import { arrayBufferToBase64String } from './arrayBufferToBase64String.js';
 import { assertAssociationPort } from './associationPort.js';
+import { fromUint8Array } from './base64Utils.js';
 import { SolanaMobileWalletAdapterError, SolanaMobileWalletAdapterErrorCode } from './errors.js';
-import getStringWithURLUnsafeBase64CharactersReplaced from './getStringWithURLUnsafeBase64CharactersReplaced.js';
-import { assertReflectorId } from './reflectorId.js';
+import { getStringWithURLUnsafeBase64CharactersReplaced } from './getStringWithURLUnsafeBase64CharactersReplaced.js';
 import { ProtocolVersion } from './types.js';
 
 const INTENT_NAME = 'solana-wallet';
@@ -51,28 +51,47 @@ export default async function getAssociateAndroidIntentURL(
     const url = getIntentURL('v1/associate/local', associationURLBase);
     url.searchParams.set('association', getStringWithURLUnsafeBase64CharactersReplaced(encodedKey));
     url.searchParams.set('port', `${associationPort}`);
-    protocolVersions.forEach( (version) => {
+    protocolVersions.forEach((version) => {
         url.searchParams.set('v', version);
-    })
+    });
     return url;
 }
 
 export async function getRemoteAssociateAndroidIntentURL(
     associationPublicKey: CryptoKey,
     hostAuthority: string,
-    putativeId: number,
+    reflectorId: Uint8Array,
     associationURLBase?: string,
     protocolVersions: ProtocolVersion[] = ['v1'],
 ): Promise<URL> {
-    const reflectorId = assertReflectorId(putativeId);
     const exportedKey = await crypto.subtle.exportKey('raw', associationPublicKey);
     const encodedKey = arrayBufferToBase64String(exportedKey);
     const url = getIntentURL('v1/associate/remote', associationURLBase);
     url.searchParams.set('association', getStringWithURLUnsafeBase64CharactersReplaced(encodedKey));
     url.searchParams.set('reflector', `${hostAuthority}`);
-    url.searchParams.set('id', `${reflectorId}`);
-    protocolVersions.forEach( (version) => {
+    url.searchParams.set('id', `${fromUint8Array(reflectorId, true)}`);
+    protocolVersions.forEach((version) => {
         url.searchParams.set('v', version);
-    })
+    });
+    return url;
+}
+
+export async function getNostrAssociateAndroidIntentURL(
+    associationPublicKey: CryptoKey,
+    connectionType: 'local' | 'remote',
+    relayDomain: string,
+    dappNostrPubkey: string,
+    associationURLBase?: string,
+    protocolVersions: ProtocolVersion[] = ['v1'],
+): Promise<URL> {
+    const exportedKey = await crypto.subtle.exportKey('raw', associationPublicKey);
+    const encodedKey = arrayBufferToBase64String(exportedKey);
+    const url = getIntentURL(`v1/associate/${connectionType}/nostr`, associationURLBase);
+    url.searchParams.set('association', getStringWithURLUnsafeBase64CharactersReplaced(encodedKey));
+    url.searchParams.set('relay', relayDomain);
+    url.searchParams.set('pubkey', dappNostrPubkey);
+    protocolVersions.forEach((version) => {
+        url.searchParams.set('v', version);
+    });
     return url;
 }

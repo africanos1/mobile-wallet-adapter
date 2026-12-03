@@ -5,6 +5,7 @@
 package com.solana.mobilewalletadapter.walletlib.scenario;
 
 import android.content.Context;
+import android.util.Base64;
 import android.util.Log;
 
 import androidx.annotation.GuardedBy;
@@ -23,8 +24,8 @@ import com.solana.mobilewalletadapter.walletlib.transport.websockets.ReflectorWe
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -36,20 +37,21 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
     private static final int[] CONNECT_BACKOFF_SCHEDULE_MS = { 150, 150, 200, 500, 500, 750, 750, 1000 }; // == 30s, which allows time for a user to choose a wallet from the disambiguation dialog, and for that wallet to start
     private static final int CONNECT_TIMEOUT_MS = 30000;
 
-    @WebSocketsTransportContract.ReflectorIdRange
-    public final long reflectorId;
+    public final byte[] reflectorIdBytes;
     @NonNull
     private final URI mWebSocketUri;
 
+    @Deprecated(forRemoval = true)
+    @WebSocketsTransportContract.ReflectorIdRange
+    public final long reflectorId = 0;
+
     // All access to these members must be protected by mLock
-    private final Object mLock = new Object();
     private State mState = State.NOT_STARTED;
     private int mConnectionAttempts = 0;
     private ReflectorWebSocket mReflectorWebSocket;
     private ScheduledExecutorService mConnectionBackoffExecutor; // valid in State.CONNECTING
-    private NotifyingCompletableFuture<Boolean> mSessionEstablishedFuture; // valid in State.CONNECTING and State.ESTABLISHING_SESSION
-    private ArrayList<NotifyingCompletableFuture<Void>> mClosedFuture; // _may_ be valid in State.CLOSING
 
+    @Deprecated(forRemoval = true)
     public RemoteWebSocketServerScenario(@NonNull Context context,
                                          @NonNull MobileWalletAdapterConfig mobileWalletAdapterConfig,
                                          @NonNull AuthIssuerConfig authIssuerConfig,
@@ -57,6 +59,44 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                                          @NonNull byte[] associationPublicKey,
                                          @NonNull String hostAuthority,
                                          @WebSocketsTransportContract.ReflectorIdRange long reflectorId) {
+        super(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey, List.of());
+        throw new UnsupportedOperationException("numeric reflector ID's are no longer supported, reflector ID must be a byte array");
+    }
+
+    @Deprecated(forRemoval = true)
+    public RemoteWebSocketServerScenario(@NonNull Context context,
+                                         @NonNull MobileWalletAdapterConfig mobileWalletAdapterConfig,
+                                         @NonNull AuthIssuerConfig authIssuerConfig,
+                                         @NonNull Callbacks callbacks,
+                                         @NonNull byte[] associationPublicKey,
+                                         @NonNull List<SessionProperties.ProtocolVersion> associationProtocolVersions,
+                                         @NonNull String hostAuthority,
+                                         @WebSocketsTransportContract.ReflectorIdRange long reflectorId) {
+        super(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey, associationProtocolVersions);
+        throw new UnsupportedOperationException("numeric reflector ID's are no longer supported, reflector ID must be a byte array");
+    }
+
+    @Deprecated(forRemoval = true)
+    public RemoteWebSocketServerScenario(@NonNull Context context,
+                                         @NonNull MobileWalletAdapterConfig mobileWalletAdapterConfig,
+                                         @NonNull AuthIssuerConfig authIssuerConfig,
+                                         @NonNull Callbacks callbacks,
+                                         @NonNull byte[] associationPublicKey,
+                                         @NonNull List<SessionProperties.ProtocolVersion> associationProtocolVersions,
+                                         @NonNull String scheme,
+                                         @NonNull String hostAuthority,
+                                         @WebSocketsTransportContract.ReflectorIdRange long reflectorId) {
+        super(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey, associationProtocolVersions);
+        throw new UnsupportedOperationException("numeric reflector ID's are no longer supported, reflector ID must be a byte array");
+    }
+
+    public RemoteWebSocketServerScenario(@NonNull Context context,
+                                         @NonNull MobileWalletAdapterConfig mobileWalletAdapterConfig,
+                                         @NonNull AuthIssuerConfig authIssuerConfig,
+                                         @NonNull Callbacks callbacks,
+                                         @NonNull byte[] associationPublicKey,
+                                         @NonNull String hostAuthority,
+                                         @NonNull byte[] reflectorId) {
         this(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey,
                 List.of(), hostAuthority, reflectorId);
     }
@@ -68,7 +108,7 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                                          @NonNull byte[] associationPublicKey,
                                          @NonNull List<SessionProperties.ProtocolVersion> associationProtocolVersions,
                                          @NonNull String hostAuthority,
-                                         @WebSocketsTransportContract.ReflectorIdRange long reflectorId) {
+                                         @NonNull byte[] reflectorId) {
         this(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey,
                 WebSocketsTransportContract.WEBSOCKETS_REFLECTOR_SCHEME, hostAuthority, reflectorId, associationProtocolVersions, new DefaultWalletIconProvider(context));
     }
@@ -81,7 +121,7 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                                          @NonNull List<SessionProperties.ProtocolVersion> associationProtocolVersions,
                                          @NonNull String scheme,
                                          @NonNull String hostAuthority,
-                                         @WebSocketsTransportContract.ReflectorIdRange long reflectorId) {
+                                         @NonNull byte[] reflectorId) {
         this(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey,
                 scheme, hostAuthority, reflectorId, associationProtocolVersions, new DefaultWalletIconProvider(context));
 
@@ -94,35 +134,38 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                                               @NonNull byte[] associationPublicKey,
                                               @NonNull String scheme,
                                               @NonNull String hostAuthority,
-                                              @WebSocketsTransportContract.ReflectorIdRange long reflectorId,
+                                              @NonNull byte[] reflectorId,
                                               @NonNull List<SessionProperties.ProtocolVersion> associationProtocolVersions,
                                               @NonNull WalletIconProvider iconProvider) {
         super(context, mobileWalletAdapterConfig, authIssuerConfig, callbacks, associationPublicKey,
                 associationProtocolVersions, iconProvider);
-        this.reflectorId = reflectorId;
+        this.reflectorIdBytes = reflectorId;
+        String reflectorIdUrl = Base64.encodeToString(reflectorId,
+                Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+
         try {
             mWebSocketUri = new URI(scheme, hostAuthority, WebSocketsTransportContract.WEBSOCKETS_REFLECTOR_PATH,
-                    WebSocketsTransportContract.WEBSOCKETS_REFLECTOR_ID_QUERY + "=" + reflectorId, null);
+                    WebSocketsTransportContract.WEBSOCKETS_REFLECTOR_ID_QUERY + "=" + reflectorIdUrl, null);
         } catch (URISyntaxException e) {
             throw new UnsupportedOperationException("Failed assembling a WebSocket URI", e);
         }
     }
 
-    @Override
-    public void start() {
+    public NotifyingCompletableFuture<String> startAsync() {
+        final NotifyingCompletableFuture<String> future;
+
         synchronized (mLock) {
             if (mState != State.NOT_STARTED) {
                 throw new IllegalStateException("Scenario has already been started");
             }
 
             mState = State.CONNECTING;
-            startDeferredFuture();
-
-            // Delay the first connect to allow the association intent receiver to start the WebSocket
-            // server
+            future = super.startAsync();
             mConnectionBackoffExecutor = Executors.newScheduledThreadPool(1);
-            mConnectionBackoffExecutor.schedule(this::doTryConnect, CONNECT_BACKOFF_SCHEDULE_MS[0], TimeUnit.MILLISECONDS);
+            doTryConnect();
         }
+
+        return future;
     }
 
     @Override
@@ -146,6 +189,7 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                         destroyResourcesOnClose();
                     }
                     break;
+                case AWAITING_REFLECTION: 
                 case ESTABLISHING_SESSION:
                     mState = State.CLOSING;
                     notifySessionEstablishmentFailed("Scenario closed during session establishment");
@@ -175,15 +219,6 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                 mSessionStateCallbacks);
     }
 
-    @NonNull
-    @GuardedBy("mLock")
-    private NotifyingCompletableFuture<Boolean> startDeferredFuture() {
-        assert(mState == State.CONNECTING && mSessionEstablishedFuture == null);
-        final NotifyingCompletableFuture<Boolean> future = new NotifyingCompletableFuture<>();
-        mSessionEstablishedFuture = future;
-        return future;
-    }
-
     @GuardedBy("mLock")
     private void doTryConnect() {
         assert(mState == State.CONNECTING || mState == State.CLOSING);
@@ -198,7 +233,7 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
         assert(mState == State.CONNECTING || mState == State.CLOSING);
         if (mState == State.CLOSING) return;
         Log.v(TAG, "WebSocket connection established, waiting for session establishment");
-        mState = State.ESTABLISHING_SESSION;
+        mState = State.AWAITING_REFLECTION;
         mConnectionBackoffExecutor.shutdownNow();
         mConnectionBackoffExecutor = null;
     }
@@ -226,12 +261,34 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
     }
 
     @GuardedBy("mLock")
+    private void doReflectionEstablished() {
+        assert(mState == State.AWAITING_REFLECTION || mState == State.CLOSING);
+        if (mState == State.CLOSING) return;
+        Log.v(TAG, "WebSocket reflection established, waiting for session establishment");
+        mState = State.ESTABLISHING_SESSION;
+    }
+
+    @GuardedBy("mLock")
+    private void doSessionEstablished() {
+        assert(mState == State.ESTABLISHING_SESSION || mState == State.CLOSING);
+        if (mState == State.CLOSING) return;
+        Log.d(TAG, "Session established, scenario ready for use");
+        mState = State.STARTED;
+        notifySessionEstablishmentSucceeded();
+        mCallbacks.onScenarioReady();
+    }
+
+    @GuardedBy("mLock")
     private void doDisconnected() {
-        assert(mState == State.CONNECTING || mState == State.ESTABLISHING_SESSION || mState == State.STARTED || mState == State.CLOSING);
-        if (mState == State.CONNECTING || mState == State.ESTABLISHING_SESSION) {
-            Log.w(TAG, "Disconnected before session established");
+        assert(mState == State.CONNECTING || mState == State.AWAITING_REFLECTION ||
+                mState == State.ESTABLISHING_SESSION || mState == State.STARTED || mState == State.CLOSING);
+        if (mState == State.CONNECTING || mState == State.AWAITING_REFLECTION || mState == State.ESTABLISHING_SESSION) {
+            String message = mState == State.AWAITING_REFLECTION ?
+                    "Disconnected before reflection established, check your reflector ID" :
+                    "Disconnected before session established";
+            Log.w(TAG, message);
             mState = State.CLOSING;
-            notifySessionEstablishmentFailed("Disconnected before session established");
+            notifySessionEstablishmentFailed(message);
         } else {
             Log.d(TAG, "Disconnected during normal operation");
         }
@@ -239,7 +296,6 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
         mCallbacks.onScenarioComplete();
         destroyResourcesOnClose();
         mCallbacks.onScenarioTeardownComplete();
-        notifyCloseCompleted();
     }
 
     @GuardedBy("mLock")
@@ -248,23 +304,6 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
         if (mConnectionBackoffExecutor != null) {
             mConnectionBackoffExecutor.shutdownNow();
             mConnectionBackoffExecutor = null;
-        }
-    }
-
-    @GuardedBy("mLock")
-    private void notifySessionEstablishmentFailed(@NonNull String message) {
-        mSessionEstablishedFuture.completeExceptionally(new ConnectionFailedException(message));
-        mSessionEstablishedFuture = null;
-    }
-
-    @GuardedBy("mLock")
-    private void notifyCloseCompleted() {
-        // NOTE: if close was initiated by counterparty, there won't be a closed future to complete
-        if (mClosedFuture != null) {
-            for (NotifyingCompletableFuture<Void> future : mClosedFuture) {
-                future.complete(null);
-            }
-            mClosedFuture = null;
         }
     }
 
@@ -285,6 +324,13 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
         }
 
         @Override
+        public void onReflectionEstablished() {
+            synchronized (mLock) {
+                doReflectionEstablished();
+            }
+        }
+
+        @Override
         public void onConnectionClosed() {
             synchronized (mLock) {
                 doDisconnected();
@@ -299,6 +345,9 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
                 @Override
                 public void onSessionEstablished() {
                     Log.d(TAG, "MobileWalletAdapter session established");
+                    synchronized (mLock) {
+                        doSessionEstablished();
+                    }
                     if (mClientCount.incrementAndGet() == 1) {
                         mIoHandler.post(mAuthRepository::start);
                         mIoHandler.post(mCallbacks::onScenarioServingClients);
@@ -331,10 +380,6 @@ public class RemoteWebSocketServerScenario extends BaseScenario {
             };
 
     private enum State {
-        NOT_STARTED, CONNECTING, ESTABLISHING_SESSION, STARTED, CLOSING, CLOSED
-    }
-
-    public static class ConnectionFailedException extends RuntimeException {
-        public ConnectionFailedException(@NonNull String message) { super(message); }
+        NOT_STARTED, CONNECTING, AWAITING_REFLECTION, ESTABLISHING_SESSION, STARTED, CLOSING, CLOSED
     }
 }
